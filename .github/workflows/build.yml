@@ -28,6 +28,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Find the Godot project
+        id: project
+        run: |
+          FILE=$(find . -name project.godot -not -path './.git/*' -printf '%d %p\n' | sort -n | head -n 1 | cut -d' ' -f2-)
+
+          # Fallback: the project was uploaded as a .zip instead of as extracted files.
+          if [ -z "$FILE" ]; then
+            while IFS= read -r ZIP; do
+              if unzip -l "$ZIP" 2>/dev/null | grep -q 'project\.godot$'; then
+                echo "Found the project inside $ZIP, extracting it."
+                mkdir -p "$RUNNER_TEMP/project"
+                unzip -q "$ZIP" -d "$RUNNER_TEMP/project"
+                FILE=$(find "$RUNNER_TEMP/project" -name project.godot -printf '%d %p\n' | sort -n | head -n 1 | cut -d' ' -f2-)
+                break
+              fi
+            done < <(find . -name '*.zip' -not -path './.git/*')
+          fi
+
+          if [ -z "$FILE" ]; then
+            echo "::error::No project.godot found in this repo. These are the files it can see:"
+            find . -maxdepth 2 -not -path './.git' -not -path './.git/*'
+            exit 1
+          fi
+          echo "dir=$(dirname "$FILE")" >> "$GITHUB_OUTPUT"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -103,16 +128,6 @@ jobs:
           # Newer Godot versions read a version-specific file name, so write that too.
           MAJOR_MINOR=$(echo "$GODOT_VERSION" | cut -d. -f1,2)
           cp "$SETTINGS" "$HOME/.config/godot/editor_settings-${MAJOR_MINOR}.tres"
-
-      - name: Find the Godot project
-        id: project
-        run: |
-          FILE=$(find . -name project.godot -not -path './.git/*' -printf '%d %p\n' | sort -n | head -n 1 | cut -d' ' -f2-)
-          if [ -z "$FILE" ]; then
-            echo "::error::No project.godot found in this repo."
-            exit 1
-          fi
-          echo "dir=$(dirname "$FILE")" >> "$GITHUB_OUTPUT"
 
       - name: Export APK
         working-directory: ${{ steps.project.outputs.dir }}
